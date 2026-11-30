@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sistem Pencatatan Stok & Transaksi</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      padding: 1.5rem;
+    }
+    .app {
+      max-width: 680px;
+      margin: 0 auto;
+      display: grid;
+      gap: 1rem;
+    }
+    .panel {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 1.25rem;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .badge {
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 0.3rem 0.7rem;
+      border-radius: 999px;
+      background: #dcfce7;
+      color: #166534;
+    }
+    .badge.offline {
+      background: #fee2e2;
+      color: #991b1b;
+    }
+    .form-grid {
+      display: grid;
+      gap: 0.75rem;
+      margin-top: 1rem;
+    }
+    label { font-size: 0.85rem; font-weight: 600; color: #334155; }
+    input, select {
+      width: 100%;
+      padding: 0.6rem 0.75rem;
+      border: 1px solid #94a3b8;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      margin-top: 0.25rem;
+    }
+    .btn-row { display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap; }
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 0.65rem 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+    .btn-primary { background: #0284c7; color: #fff; }
+    .btn-primary:hover { background: #0369a1; }
+    .btn-secondary { background: #e2e8f0; color: #0f172a; }
+    .btn-secondary:hover { background: #cbd5e1; }
+    .status { margin-top: 0.75rem; font-size: 0.88rem; color: #475569; }
+    table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 0.6rem; border-bottom: 1px solid #e2e8f0; }
+    th { color: #475569; font-size: 0.8rem; text-transform: uppercase; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="panel header">
+      <div>
+        <h1>Pencatatan Transaksi</h1>
+        <p class="status" style="margin-top:0.2rem;">Mendukung antrean lokal saat jaringan/API bermasalah</p>
+      </div>
+      <span id="statusKoneksi" class="badge">Online</span>
+    </div>
+
+    <form id="formTransaksi" class="panel">
+      <h2>Input Data Baru</h2>
+      <div class="form-grid">
+        <div>
+          <label for="namaItem">Nama Barang / Item</label>
+          <input id="namaItem" type="text" placeholder="Contoh: Kopi Susu Gula Aren" required />
+        </div>
+        <div>
+          <label for="jumlah">Jumlah (Qty)</label>
+          <input id="jumlah" type="number" min="1" value="1" required />
+        </div>
+        <div>
+          <label for="tipe">Jenis Catatan</label>
+          <select id="tipe">
+            <option value="keluar">Penjualan / Keluar</option>
+            <option value="masuk">Restok / Masuk</option>
+          </select>
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn-primary">Simpan Transaksi</button>
+          <button type="button" id="btnSync" class="btn-secondary">Sinkronkan Antrean (<span id="jmlAntrean">0</span>)</button>
+        </div>
+      </div>
+      <p id="pesanStatus" class="status">Siap menerima input.</p>
+    </form>
+
+    <div class="panel">
+      <h2>Riwayat Lokal & Antrean</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Item</th>
+            <th>Qty</th>
+            <th>Tipe</th>
+            <th>Status Sync</th>
+          </tr>
+        </thead>
+        <tbody id="tabelRiwayat"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = "https://ganti-dengan-url-api-anda.workers.dev/api/transaksi";
+    const STORAGE_KEY = "riwayat_transaksi_v1";
+
+    const form = document.getElementById("formTransaksi");
+    const namaInput = document.getElementById("namaItem");
+    const jumlahInput = document.getElementById("jumlah");
+    const tipeInput = document.getElementById("tipe");
+    const pesanStatus = document.getElementById("pesanStatus");
+    const tabelRiwayat = document.getElementById("tabelRiwayat");
+    const statusKoneksi = document.getElementById("statusKoneksi");
+    const jmlAntreanEl = document.getElementById("jmlAntrean");
+    const btnSync = document.getElementById("btnSync");
+
+    let daftarData = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+
+    function perbaruiKoneksiUI() {
+      const online = navigator.onLine;
+      statusKoneksi.textContent = online ? "Online" : "Offline";
+      statusKoneksi.classList.toggle("offline", !online);
+    }
+
+    function simpanLocal() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(daftarData));
+      renderTabel();
+    }
+
+    function renderTabel() {
+      const belumSync = daftarData.filter((item) => !item.synced);
+      jmlAntreanEl.textContent = belumSync.length;
+
+      tabelRiwayat.innerHTML = daftarData
+        .slice()
+        .reverse()
+        .map((item) => `
+          <tr>
+            <td>${item.nama_item}</td>
+            <td>${item.jumlah}</td>
+            <td>${item.tipe}</td>
+            <td>${item.synced ? "Tersimpan di Server" : "Menunggu Sync"}</td>
+          </tr>
+        `)
+        .join("");
+    }
+
+    async function kirimSatuItem(item) {
+      const res = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(item)
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    }
+
+    async function sinkronkanAntrean() {
+      const pending = daftarData.filter((item) => !item.synced);
+      if (pending.length === 0) {
+        pesanStatus.textContent = "Semua data sudah tersinkronisasi.";
+        return;
+      }
+
+      pesanStatus.textContent = `Menyinkronkan ${pending.length} data...`;
+      let berhasil = 0;
+
+      for (const item of pending) {
+        try {
+          await kirimSatuItem(item);
+          item.synced = true;
+          berhasil += 1;
+        } catch (err) {
+          // Biarkan tetap synced: false untuk dicoba lagi nanti
+        }
+      }
+
+      simpanLocal();
+      pesanStatus.textContent = `Sinkronisasi selesai: ${berhasil} dari ${pending.length} data terkirim.`;
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+
+      const dataBaru = {
+        id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+        nama_item: namaInput.value.trim(),
+        jumlah: Number(jumlahInput.value),
+        tipe: tipeInput.value,
+        dibuat_pada: new Date().toISOString(),
+        synced: false
+      };
+
+      daftarData.push(dataBaru);
+      simpanLocal();
+      form.reset();
+      jumlahInput.value = 1;
+
+      if (navigator.onLine) {
+        try {
+          await kirimSatuItem(dataBaru);
+          dataBaru.synced = true;
+          simpanLocal();
+          pesanStatus.textContent = "Tersimpan langsung ke server/database.";
+        } catch (err) {
+          pesanStatus.textContent = "Tersimpan di antrean lokal (server belum dapat dijangkau).";
+        }
+      } else {
+        pesanStatus.textContent = "Mode offline: tersimpan di antrean lokal, siap disinkronkan.";
+      }
+    });
+
+    btnSync.addEventListener("click", sinkronkanAntrean);
+    window.addEventListener("online", () => {
+      perbaruiKoneksiUI();
+      sinkronkanAntrean();
+    });
+    window.addEventListener("offline", perbaruiKoneksiUI);
+
+    perbaruiKoneksiUI();
+    renderTabel();
+  </script>
+</body>
+</html>
