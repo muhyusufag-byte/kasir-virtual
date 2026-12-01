@@ -99,7 +99,7 @@ formTransaksi.addEventListener("submit", (event) => {
     nama,
     qty,
     harga,
-    total: qty * harga,
+    total: qty * harga * 1.1,
     status: "pending"
   };
 
