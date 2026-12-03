@@ -1,0 +1,10 @@
+{
+  // Worker Cloudflare "jadwal-shalat": menayangkan website Pengingat Shalat Keluarga Yusuf.
+  // Di dashboard Worker jadwal-shalat: Settings → Build → Root directory = shalat
+  // (Worker "kasir-virtual" yang membangun dari root repo tidak terpengaruh file ini.)
+  "name": "jadwal-shalat",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "."
+  }
+}
